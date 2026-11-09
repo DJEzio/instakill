@@ -27,3 +27,29 @@ Validation errors return **422** with FastAPI's standard `detail` body; missing 
 - Response: `{"query": str, "k": int, "results": [{post_id, id, user_id, content, created_at, score}]}`
 - Results are ordered by descending cosine `score`; equal scores use ascending `post_id`. Posts with score 0 are not returned, so fewer than `k` results is normal.
 - Encoder: deterministic hashing encoder (default, NumPy only) or `all-MiniLM-L6-v2` with `INSTAKILL_ENCODER=minilm`.
+
+## Feed (Week 4)
+
+`GET /feed?user_id=<int>&limit=<1..50>&strategy=for_you|chronological`
+
+| Parameter | Rules |
+|---|---|
+| `user_id` | required integer; unknown user → **404** |
+| `limit` | 1..50, default 20; out of range → **422** |
+| `strategy` | `for_you` (default) or `chronological`; anything else → **422** |
+
+Response **200**:
+
+```json
+{
+  "user_id": 1,
+  "strategy": "for_you",
+  "posts": [
+    {"post_id": 30, "user_id": 8, "content": "sunrise from the ridge this morning #travel",
+     "created_at": "2026-11-01T06:00:00", "score": 1.912345}
+  ]
+}
+```
+
+- At most `limit` posts. `for_you` posts carry a numeric `score` and are ordered by descending score; `chronological` posts have no `score` and are ordered by newest `created_at`. In both, equal values are ordered by ascending `post_id`.
+- Candidates: every post created up to now, except the user's own posts and the posts the user already liked.

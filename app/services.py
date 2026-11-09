@@ -3,10 +3,13 @@
 Services open a connection, call repositories, apply rules, and raise domain errors.
 They know nothing about HTTP (status codes and query parsing live in app/api).
 """
+from collections import Counter
+from datetime import datetime, timezone
+
 import numpy as np
 
 from app import repositories as repo
-from app import search
+from app import feed, search
 from app.db.database import get_connection
 from app.domain.models import Post, User
 
@@ -82,3 +85,38 @@ def search_posts(query: str, k: int) -> list[tuple[Post, float]]:
     scores = search.cosine_similarity(query_vector, _INDEX.vectors)
     picked = [i for i in search.stable_top_k(scores, _INDEX.post_ids, k) if scores[i] > 0]
     return [(_INDEX.posts[i], float(scores[i])) for i in picked]
+
+
+# ----------------------------------------------------------------------------- feed (Week 4)
+STRATEGIES = ("for_you", "chronological")
+
+
+def utc_now() -> datetime:
+    """The only place that reads the clock. Tests replace it."""
+    return datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+
+
+def _candidate(post: Post) -> feed.Candidate:
+    return feed.Candidate(post.id, post.user_id, post.content, post.created_at)
+
+
+def get_feed(user_id: int, limit: int, strategy: str = "for_you", now: datetime | None = None,
+             weights: dict | None = None) -> list[tuple[Post, float | None]]:
+    now = now or utc_now()
+    with get_connection() as conn:
+        if repo.get_user(conn, user_id) is None:
+            raise NotFound(f"user {user_id} not found")
+        posts = {p.id: p for p in repo.feed_candidates(conn, user_id, now)}
+        candidates = [_candidate(p) for p in posts.values()]
+        if strategy == "chronological":
+            return [(posts[c.post_id], None) for c in feed.rank_chronological(candidates, limit)]
+        if strategy != "for_you":
+            raise ValueError(f"unknown strategy {strategy!r}")
+        tag_counts = Counter(tag for content in repo.liked_contents(conn, user_id, now) for tag in feed.hashtags(content))
+        signals = feed.FeedSignals(
+            followed=frozenset(repo.followee_ids(conn, user_id)),
+            tag_counts=dict(tag_counts),
+            recent_likes=repo.like_counts(conn, feed.popularity_window_start(now), now),
+        )
+    ranked = feed.rank_feed(candidates, signals, now, weights or feed.DEFAULT_WEIGHTS, limit)
+    return [(posts[c.post_id], s) for s, c in ranked]

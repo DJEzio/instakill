@@ -55,3 +55,45 @@ def posts_fingerprint(conn: sqlite3.Connection) -> tuple:
     """Cheap value that changes whenever posts are added, removed or edited (used to refresh the search index)."""
     row = conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(LENGTH(content)), 0) FROM post").fetchone()
     return tuple(row)
+
+
+# ----------------------------------------------------------------------------- follows and likes (Week 4)
+def followee_ids(conn: sqlite3.Connection, user_id: int) -> set[int]:
+    return {r[0] for r in conn.execute("SELECT followee_id FROM follow WHERE follower_id = ?", (user_id,))}
+
+
+def liked_post_ids(conn: sqlite3.Connection, user_id: int, before: datetime) -> set[int]:
+    rows = conn.execute('SELECT post_id FROM "like" WHERE user_id = ? AND created_at < ?', (user_id, _sql(before)))
+    return {r[0] for r in rows}
+
+
+def liked_contents(conn: sqlite3.Connection, user_id: int, before: datetime) -> list[str]:
+    rows = conn.execute('SELECT p.content FROM "like" l JOIN post p ON p.id = l.post_id '
+                        'WHERE l.user_id = ? AND l.created_at < ?', (user_id, _sql(before)))
+    return [r[0] for r in rows]
+
+
+def like_counts(conn: sqlite3.Connection, since: datetime | None, before: datetime) -> dict[int, int]:
+    """post_id -> number of likes in [since, before) (since=None: from the beginning)."""
+    if since is None:
+        rows = conn.execute('SELECT post_id, COUNT(*) FROM "like" WHERE created_at < ? GROUP BY post_id', (_sql(before),))
+    else:
+        rows = conn.execute('SELECT post_id, COUNT(*) FROM "like" WHERE created_at >= ? AND created_at < ? GROUP BY post_id',
+                            (_sql(since), _sql(before)))
+    return {r[0]: r[1] for r in rows}
+
+
+def user_like_count(conn: sqlite3.Connection, user_id: int, before: datetime) -> int:
+    return conn.execute('SELECT COUNT(*) FROM "like" WHERE user_id = ? AND created_at < ?', (user_id, _sql(before))).fetchone()[0]
+
+
+def feed_candidates(conn: sqlite3.Connection, user_id: int, before: datetime) -> list[Post]:
+    """Posts that exist before `before`, are not the user's own, and that the user has not liked."""
+    rows = conn.execute('SELECT * FROM post p WHERE p.user_id <> ? AND p.created_at <= ? '
+                        'AND NOT EXISTS (SELECT 1 FROM "like" l WHERE l.user_id = ? AND l.post_id = p.id)',
+                        (user_id, _sql(before), user_id))
+    return [_post(r) for r in rows]
+
+
+def _sql(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%d %H:%M:%S")

@@ -1,4 +1,6 @@
 """HTTP edge: query/path parsing, status codes, response shapes. Delegates to app.services."""
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app import services
@@ -52,3 +54,19 @@ def get_post(post_id: int) -> Post:
         return services.get_post(post_id)
     except services.NotFound as error:
         raise _not_found(error)
+
+
+@router.get("/feed")
+def get_feed(user_id: int = Query(...), limit: int = Query(20, ge=1, le=50),
+             strategy: Literal["for_you", "chronological"] = Query("for_you")) -> dict:
+    try:
+        ranked = services.get_feed(user_id, limit, strategy)
+    except services.NotFound as error:
+        raise _not_found(error)
+    posts = []
+    for post, score in ranked:
+        item = {"post_id": post.id, "user_id": post.user_id, "content": post.content, "created_at": post.created_at}
+        if score is not None:
+            item["score"] = round(score, 6)
+        posts.append(item)
+    return {"user_id": user_id, "strategy": strategy, "posts": posts}

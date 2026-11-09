@@ -7,9 +7,11 @@ from fastapi.testclient import TestClient
 def seeded_db(tmp_path, monkeypatch):
     path = tmp_path / "test.db"
     monkeypatch.setenv("INSTAKILL_DB", str(path))
-    from scripts.seed_db import seed
+    from app import services
+    from scripts.seed_db import FIXED_ANCHOR, seed
 
-    seed()
+    seed(FIXED_ANCHOR)
+    monkeypatch.setattr(services, "utc_now", lambda: FIXED_ANCHOR)
     return path
 
 

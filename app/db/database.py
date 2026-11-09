@@ -24,6 +24,23 @@ CREATE TABLE IF NOT EXISTS post (
 );
 
 CREATE INDEX IF NOT EXISTS idx_post_user ON post(user_id);
+
+CREATE TABLE IF NOT EXISTS follow (
+    follower_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    followee_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (follower_id, followee_id),
+    CHECK (follower_id <> followee_id)
+);
+
+CREATE TABLE IF NOT EXISTS "like" (
+    user_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    post_id INTEGER NOT NULL REFERENCES post(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, post_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_like_post ON "like"(post_id);
 """
 
 
