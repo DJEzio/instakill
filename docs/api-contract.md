@@ -30,13 +30,13 @@ Validation errors return **422** with FastAPI's standard `detail` body; missing 
 
 ## Feed (Week 4)
 
-`GET /feed?user_id=<int>&limit=<1..50>&strategy=for_you|chronological`
+`GET /feed?user_id=<int>&limit=<1..50>&strategy=for_you|chronological|learned`
 
 | Parameter | Rules |
 |---|---|
 | `user_id` | required integer; unknown user → **404** |
 | `limit` | 1..50, default 20; out of range → **422** |
-| `strategy` | `for_you` (default) or `chronological`; anything else → **422** |
+| `strategy` | `for_you` (default), `chronological`, or `learned` (Week 5); anything else → **422** |
 
 Response **200**:
 
@@ -51,5 +51,25 @@ Response **200**:
 }
 ```
 
-- At most `limit` posts. `for_you` posts carry a numeric `score` and are ordered by descending score; `chronological` posts have no `score` and are ordered by newest `created_at`. In both, equal values are ordered by ascending `post_id`.
+- At most `limit` posts. `for_you` and `learned` posts carry a numeric `score` and are ordered by descending score; `chronological` posts have no `score` and are ordered by newest `created_at`. In both, equal values are ordered by ascending `post_id`.
 - Candidates: every post created up to now, except the user's own posts and the posts the user already liked.
+- `learned`: `score` is the probability of a like, between 0 and 1, from the Lab 05 network (`models/like_model.npz`).
+
+## Writes (Week 5)
+
+Bodies are JSON. Usernames: 3–30 characters, letters, digits and `_`. Post content: 1–500 characters, not blank (surrounding spaces are trimmed). `created_at` is set by the server.
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| POST | `/users` | `{"username"}` | **201** `User` | 409 username taken, 422 invalid |
+| PATCH | `/users/{user_id}` | `{"username"}` | **200** `User` | 404, 409, 422 |
+| DELETE | `/users/{user_id}` | — | **204**; also removes the user's posts, likes and follows | 404 |
+| POST | `/posts` | `{"user_id", "content"}` | **201** `Post` | 404 unknown user, 422 |
+| PATCH | `/posts/{post_id}` | `{"content"}` | **200** `Post` | 404, 422 |
+| DELETE | `/posts/{post_id}` | — | **204**; also removes its likes | 404 |
+| GET | `/users/{user_id}/following` | — | **200** `{"user_id", "following": [ids]}` | 404 |
+| POST | `/users/{user_id}/following` | `{"followee_id"}` | **201** `{"follower_id", "followee_id"}` | 404 unknown user, 409 already following, 422 following yourself |
+| DELETE | `/users/{user_id}/following/{followee_id}` | — | **204** | 404 not following |
+| GET | `/posts/{post_id}/likes` | — | **200** `{"post_id", "count", "user_ids"}` | 404 |
+| POST | `/posts/{post_id}/likes` | `{"user_id"}` | **201** `{"user_id", "post_id"}` | 404 unknown user or post, 409 already liked |
+| DELETE | `/posts/{post_id}/likes/{user_id}` | — | **204** | 404 not liked |

@@ -4,18 +4,26 @@ Services open a connection, call repositories, apply rules, and raise domain err
 They know nothing about HTTP (status codes and query parsing live in app/api).
 """
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
 from app import repositories as repo
-from app import feed, search
+from app import feed, learned, search
 from app.db.database import get_connection
 from app.domain.models import Post, User
 
 
 class NotFound(Exception):
     """A requested entity does not exist."""
+
+
+class Conflict(Exception):
+    """The request clashes with existing data (duplicate username, already following, ...)."""
+
+
+class Invalid(Exception):
+    """The request is well-formed but not allowed (for example following yourself)."""
 
 
 def get_user(user_id: int) -> User:
@@ -88,7 +96,7 @@ def search_posts(query: str, k: int) -> list[tuple[Post, float]]:
 
 
 # ----------------------------------------------------------------------------- feed (Week 4)
-STRATEGIES = ("for_you", "chronological")
+STRATEGIES = ("for_you", "chronological", "learned")
 
 
 def utc_now() -> datetime:
@@ -110,6 +118,18 @@ def get_feed(user_id: int, limit: int, strategy: str = "for_you", now: datetime 
         candidates = [_candidate(p) for p in posts.values()]
         if strategy == "chronological":
             return [(posts[c.post_id], None) for c in feed.rank_chronological(candidates, limit)]
+        if strategy == "learned":
+            saved = learned.load_model()
+            window = timedelta(days=int(saved["popularity_days"]))
+            tag_counts = Counter(t for content in repo.liked_contents(conn, user_id, now) for t in feed.hashtags(content))
+            signals = learned.LearnedSignals(
+                tag_counts=dict(tag_counts),
+                user_likes=repo.user_like_count(conn, user_id, now),
+                recent_likes=repo.like_counts(conn, now - window, now),
+                lifetime_likes=repo.like_counts(conn, None, now),
+            )
+            ranked = learned.rank_learned(candidates, signals, now, saved, limit)
+            return [(posts[c.post_id], s) for s, c in ranked]
         if strategy != "for_you":
             raise ValueError(f"unknown strategy {strategy!r}")
         tag_counts = Counter(tag for content in repo.liked_contents(conn, user_id, now) for tag in feed.hashtags(content))
@@ -120,3 +140,105 @@ def get_feed(user_id: int, limit: int, strategy: str = "for_you", now: datetime 
         )
     ranked = feed.rank_feed(candidates, signals, now, weights or feed.DEFAULT_WEIGHTS, limit)
     return [(posts[c.post_id], s) for s, c in ranked]
+
+
+# ----------------------------------------------------------------------------- CRUD (Week 5)
+def _require_user(conn, user_id: int) -> User:
+    user = repo.get_user(conn, user_id)
+    if user is None:
+        raise NotFound(f"user {user_id} not found")
+    return user
+
+
+def _require_post(conn, post_id: int) -> Post:
+    post = repo.get_post(conn, post_id)
+    if post is None:
+        raise NotFound(f"post {post_id} not found")
+    return post
+
+
+def create_user(username: str) -> User:
+    with get_connection() as conn:
+        if repo.username_taken(conn, username):
+            raise Conflict(f"username {username!r} is taken")
+        return repo.create_user(conn, username, utc_now())
+
+
+def rename_user(user_id: int, username: str) -> User:
+    with get_connection() as conn:
+        _require_user(conn, user_id)
+        if repo.username_taken(conn, username, except_id=user_id):
+            raise Conflict(f"username {username!r} is taken")
+        repo.rename_user(conn, user_id, username)
+        return repo.get_user(conn, user_id)
+
+
+def delete_user(user_id: int) -> None:
+    with get_connection() as conn:
+        _require_user(conn, user_id)
+        repo.delete_user(conn, user_id)
+
+
+def create_post(user_id: int, content: str) -> Post:
+    with get_connection() as conn:
+        _require_user(conn, user_id)
+        return repo.create_post(conn, user_id, content, utc_now())
+
+
+def update_post(post_id: int, content: str) -> Post:
+    with get_connection() as conn:
+        _require_post(conn, post_id)
+        repo.update_post(conn, post_id, content)
+        return repo.get_post(conn, post_id)
+
+
+def delete_post(post_id: int) -> None:
+    with get_connection() as conn:
+        _require_post(conn, post_id)
+        repo.delete_post(conn, post_id)
+
+
+def follow(follower_id: int, followee_id: int) -> None:
+    if follower_id == followee_id:
+        raise Invalid("a user cannot follow themselves")
+    with get_connection() as conn:
+        _require_user(conn, follower_id)
+        _require_user(conn, followee_id)
+        if repo.follows(conn, follower_id, followee_id):
+            raise Conflict(f"user {follower_id} already follows user {followee_id}")
+        repo.create_follow(conn, follower_id, followee_id, utc_now())
+
+
+def unfollow(follower_id: int, followee_id: int) -> None:
+    with get_connection() as conn:
+        if not repo.follows(conn, follower_id, followee_id):
+            raise NotFound(f"user {follower_id} does not follow user {followee_id}")
+        repo.delete_follow(conn, follower_id, followee_id)
+
+
+def list_following(user_id: int) -> list[int]:
+    with get_connection() as conn:
+        _require_user(conn, user_id)
+        return sorted(repo.followee_ids(conn, user_id))
+
+
+def like(user_id: int, post_id: int) -> None:
+    with get_connection() as conn:
+        _require_user(conn, user_id)
+        _require_post(conn, post_id)
+        if repo.has_liked(conn, user_id, post_id):
+            raise Conflict(f"user {user_id} already liked post {post_id}")
+        repo.create_like(conn, user_id, post_id, utc_now())
+
+
+def unlike(user_id: int, post_id: int) -> None:
+    with get_connection() as conn:
+        if not repo.has_liked(conn, user_id, post_id):
+            raise NotFound(f"user {user_id} has not liked post {post_id}")
+        repo.delete_like(conn, user_id, post_id)
+
+
+def list_likes(post_id: int) -> list[int]:
+    with get_connection() as conn:
+        _require_post(conn, post_id)
+        return repo.post_like_user_ids(conn, post_id)

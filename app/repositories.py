@@ -97,3 +97,68 @@ def feed_candidates(conn: sqlite3.Connection, user_id: int, before: datetime) ->
 
 def _sql(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+
+# ----------------------------------------------------------------------------- writes (Week 5)
+def create_user(conn: sqlite3.Connection, username: str, created_at: datetime) -> User:
+    cursor = conn.execute("INSERT INTO user (username, created_at) VALUES (?, ?)", (username, _sql(created_at)))
+    return get_user(conn, cursor.lastrowid)
+
+
+def rename_user(conn: sqlite3.Connection, user_id: int, username: str) -> None:
+    conn.execute("UPDATE user SET username = ? WHERE id = ?", (username, user_id))
+
+
+def delete_user(conn: sqlite3.Connection, user_id: int) -> None:
+    """Removes the user with their posts; likes and follows go with them (ON DELETE CASCADE)."""
+    conn.execute("DELETE FROM post WHERE user_id = ?", (user_id,))
+    conn.execute("DELETE FROM user WHERE id = ?", (user_id,))
+
+
+def username_taken(conn: sqlite3.Connection, username: str, except_id: int | None = None) -> bool:
+    row = conn.execute("SELECT id FROM user WHERE username = ? AND id IS NOT ?", (username, except_id)).fetchone()
+    return row is not None
+
+
+def create_post(conn: sqlite3.Connection, user_id: int, content: str, created_at: datetime) -> Post:
+    cursor = conn.execute("INSERT INTO post (user_id, content, created_at) VALUES (?, ?, ?)",
+                          (user_id, content, _sql(created_at)))
+    return get_post(conn, cursor.lastrowid)
+
+
+def update_post(conn: sqlite3.Connection, post_id: int, content: str) -> None:
+    conn.execute("UPDATE post SET content = ? WHERE id = ?", (content, post_id))
+
+
+def delete_post(conn: sqlite3.Connection, post_id: int) -> None:
+    conn.execute("DELETE FROM post WHERE id = ?", (post_id,))
+
+
+def follows(conn: sqlite3.Connection, follower_id: int, followee_id: int) -> bool:
+    return conn.execute("SELECT 1 FROM follow WHERE follower_id = ? AND followee_id = ?",
+                        (follower_id, followee_id)).fetchone() is not None
+
+
+def create_follow(conn: sqlite3.Connection, follower_id: int, followee_id: int, created_at: datetime) -> None:
+    conn.execute("INSERT INTO follow (follower_id, followee_id, created_at) VALUES (?, ?, ?)",
+                 (follower_id, followee_id, _sql(created_at)))
+
+
+def delete_follow(conn: sqlite3.Connection, follower_id: int, followee_id: int) -> None:
+    conn.execute("DELETE FROM follow WHERE follower_id = ? AND followee_id = ?", (follower_id, followee_id))
+
+
+def has_liked(conn: sqlite3.Connection, user_id: int, post_id: int) -> bool:
+    return conn.execute('SELECT 1 FROM "like" WHERE user_id = ? AND post_id = ?', (user_id, post_id)).fetchone() is not None
+
+
+def create_like(conn: sqlite3.Connection, user_id: int, post_id: int, created_at: datetime) -> None:
+    conn.execute('INSERT INTO "like" (user_id, post_id, created_at) VALUES (?, ?, ?)', (user_id, post_id, _sql(created_at)))
+
+
+def delete_like(conn: sqlite3.Connection, user_id: int, post_id: int) -> None:
+    conn.execute('DELETE FROM "like" WHERE user_id = ? AND post_id = ?', (user_id, post_id))
+
+
+def post_like_user_ids(conn: sqlite3.Connection, post_id: int) -> list[int]:
+    return [r[0] for r in conn.execute('SELECT user_id FROM "like" WHERE post_id = ? ORDER BY user_id', (post_id,))]

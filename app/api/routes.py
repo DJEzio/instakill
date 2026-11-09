@@ -1,9 +1,10 @@
 """HTTP edge: query/path parsing, status codes, response shapes. Delegates to app.services."""
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from app import services
+from app.api.schemas import FollowBody, LikeBody, PostCreateBody, PostUpdateBody, UsernameBody
 from app.domain.models import Post, User
 
 router = APIRouter()
@@ -11,6 +12,18 @@ router = APIRouter()
 
 def _not_found(error: services.NotFound) -> HTTPException:
     return HTTPException(status_code=404, detail=str(error))
+
+
+def _http(call):
+    """Runs a service call and maps domain errors to HTTP status codes."""
+    try:
+        return call()
+    except services.NotFound as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except services.Conflict as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    except services.Invalid as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
 
 @router.get("/users", response_model=list[User])
@@ -58,7 +71,7 @@ def get_post(post_id: int) -> Post:
 
 @router.get("/feed")
 def get_feed(user_id: int = Query(...), limit: int = Query(20, ge=1, le=50),
-             strategy: Literal["for_you", "chronological"] = Query("for_you")) -> dict:
+             strategy: Literal["for_you", "chronological", "learned"] = Query("for_you")) -> dict:
     try:
         ranked = services.get_feed(user_id, limit, strategy)
     except services.NotFound as error:
@@ -70,3 +83,71 @@ def get_feed(user_id: int = Query(...), limit: int = Query(20, ge=1, le=50),
             item["score"] = round(score, 6)
         posts.append(item)
     return {"user_id": user_id, "strategy": strategy, "posts": posts}
+
+
+# ----------------------------------------------------------------------------- CRUD (Week 5)
+@router.post("/users", response_model=User, status_code=201)
+def create_user(body: UsernameBody) -> User:
+    return _http(lambda: services.create_user(body.username))
+
+
+@router.patch("/users/{user_id}", response_model=User)
+def rename_user(user_id: int, body: UsernameBody) -> User:
+    return _http(lambda: services.rename_user(user_id, body.username))
+
+
+@router.delete("/users/{user_id}", status_code=204)
+def delete_user(user_id: int) -> Response:
+    _http(lambda: services.delete_user(user_id))
+    return Response(status_code=204)
+
+
+@router.post("/posts", response_model=Post, status_code=201)
+def create_post(body: PostCreateBody) -> Post:
+    return _http(lambda: services.create_post(body.user_id, body.content))
+
+
+@router.patch("/posts/{post_id}", response_model=Post)
+def update_post(post_id: int, body: PostUpdateBody) -> Post:
+    return _http(lambda: services.update_post(post_id, body.content))
+
+
+@router.delete("/posts/{post_id}", status_code=204)
+def delete_post(post_id: int) -> Response:
+    _http(lambda: services.delete_post(post_id))
+    return Response(status_code=204)
+
+
+@router.get("/users/{user_id}/following")
+def list_following(user_id: int) -> dict:
+    return {"user_id": user_id, "following": _http(lambda: services.list_following(user_id))}
+
+
+@router.post("/users/{user_id}/following", status_code=201)
+def follow(user_id: int, body: FollowBody) -> dict:
+    _http(lambda: services.follow(user_id, body.followee_id))
+    return {"follower_id": user_id, "followee_id": body.followee_id}
+
+
+@router.delete("/users/{user_id}/following/{followee_id}", status_code=204)
+def unfollow(user_id: int, followee_id: int) -> Response:
+    _http(lambda: services.unfollow(user_id, followee_id))
+    return Response(status_code=204)
+
+
+@router.get("/posts/{post_id}/likes")
+def list_likes(post_id: int) -> dict:
+    user_ids = _http(lambda: services.list_likes(post_id))
+    return {"post_id": post_id, "count": len(user_ids), "user_ids": user_ids}
+
+
+@router.post("/posts/{post_id}/likes", status_code=201)
+def like(post_id: int, body: LikeBody) -> dict:
+    _http(lambda: services.like(body.user_id, post_id))
+    return {"user_id": body.user_id, "post_id": post_id}
+
+
+@router.delete("/posts/{post_id}/likes/{user_id}", status_code=204)
+def unlike(post_id: int, user_id: int) -> Response:
+    _http(lambda: services.unlike(user_id, post_id))
+    return Response(status_code=204)

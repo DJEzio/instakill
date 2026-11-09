@@ -7,11 +7,13 @@ Mini social-media platform for *Programming for AI*. Backend: Python + FastAPI +
 ```bash
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-python scripts/seed_db.py                              # deterministic users, posts, follows, likes
+python -m scripts.seed_db                             # deterministic users, posts, follows, likes
 uvicorn app.main:app --reload
 # other terminal:
 curl localhost:8000/health
 curl "localhost:8000/feed?user_id=1&limit=5"
+curl "localhost:8000/feed?user_id=1&limit=5&strategy=learned"
+curl -X POST localhost:8000/posts -H "Content-Type: application/json" -d '{"user_id": 1, "content": "hi #python"}'
 
 pytest                                                 # every test, one command
 ```
@@ -27,9 +29,12 @@ app/
   services.py        orchestration and rules (the only place that reads the clock)
   repositories.py    every SQL query
   feed.py            pure feed ranking: signals, rank_feed (heap top-k)
+  learned.py         strategy=learned: Lab 05 signals + predict (pure)
   search.py          pure search: cosine similarity, stable top-k, text encoders
   db/database.py     schema bootstrap (user, post, follow, like)
+  api/schemas.py     request bodies for the write endpoints
   domain/models.py   Pydantic User and Post
+models/like_model.npz  network trained in Lab 05 (129 numbers, 4 KB)
 scripts/seed_db.py   deterministic seed
 docs/api-contract.md the endpoints, exactly
 tests/               pytest
@@ -45,6 +50,7 @@ Boundaries: **API → services → repositories → SQLite**. `feed.py` and `sea
 | `week-02` | repository / service / API boundary, read endpoints for users and posts |
 | `week-03` | `GET /search` (NumPy cosine similarity, deterministic top-k) |
 | `week-04` | `follow` and `like` tables, seeded social graph, `GET /feed` (`for_you`, `chronological`) |
+| `week-05` | CRUD for users, posts, follows and likes; `GET /feed?strategy=learned` |
 
 ## Feed (Week 4)
 
@@ -87,3 +93,24 @@ With `C` candidates, `k = limit`, `L` likes and `F` follows of the requesting us
 - top-k with a heap: `O(C log k)`.
 
 Total: **`O(C log k)`** for the ranking step, dominated in practice by fetching and scoring all `C` candidates. **First to precompute:** the per-post popularity counts (a like counter maintained when likes are written, or refreshed periodically), because today every request re-aggregates the `like` table; next, each user's hashtag profile.
+
+## Learned feed (Week 5)
+
+`strategy=learned` ranks the same candidates by the probability of a like predicted by the one-hidden-layer network trained in Lab 05 (`models/like_model.npz`, 16 hidden neurons). `predict` in `app/learned.py` is the notebook's function unchanged; the six input signals are the notebook's formulas with the constants stored in the model file, which is the guard against train/serve skew:
+
+| Signal | Formula (constants from the model file) |
+|---|---|
+| freshness | `0.5 ** (age_days / 1095)` |
+| affinity | Lab genre formula with #hashtags as genres (user's liked-tag counts) |
+| popularity | likes in the last 365 days ÷ the maximum over all posts |
+| activity | `min(1, log(1 + user's likes) / log(1 + 500))` |
+| lifetime | `log(1 + post's likes) / log(1 + max likes of any post)` |
+| age | `min(1, age_days / 9125)` |
+
+`tests/test_learned.py` checks the three golden rows printed by the notebook (same inputs → same probabilities), the constants, and each formula on a hand-made example.
+
+Honest caveat: the network learned on movies whose ages are measured in years. InstaKill posts are hours old, so freshness ≈ 1 and age ≈ 0 for every post, and the ranking is driven mostly by affinity, popularity and lifetime likes. Retraining on InstaKill likes, once there are enough, is the fix; this is the kind of comparison Week 7's evaluation is for.
+
+### Writes
+
+CRUD for users, posts, follows and likes; full table in `docs/api-contract.md`. Domain errors from the services map to HTTP codes at the API edge: `NotFound` → 404, `Conflict` → 409, `Invalid` → 422.
