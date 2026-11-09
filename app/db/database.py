@@ -1,8 +1,13 @@
-"""SQLite bootstrap for InstaKill. Uses the stdlib sqlite3 module (see R11)."""
+"""SQLite bootstrap for InstaKill. Uses the stdlib sqlite3 module.
+
+The database file defaults to `instakill.db` at the repository root and can be
+overridden with the INSTAKILL_DB environment variable (the tests use a temporary file).
+"""
+import os
 import sqlite3
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent.parent / "instakill.db"
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent.parent / "instakill.db"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS user (
@@ -17,12 +22,19 @@ CREATE TABLE IF NOT EXISTS post (
     content TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_post_user ON post(user_id);
 """
 
 
+def db_path() -> Path:
+    return Path(os.environ.get("INSTAKILL_DB", DEFAULT_DB_PATH))
+
+
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(db_path())
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -33,4 +45,4 @@ def init_db() -> None:
 
 if __name__ == "__main__":
     init_db()
-    print(f"Initialized database at {DB_PATH}")
+    print(f"Initialized database at {db_path()}")
