@@ -49,3 +49,9 @@ def list_posts_by_user(conn: sqlite3.Connection, user_id: int) -> list[Post]:
 
 def all_posts(conn: sqlite3.Connection) -> list[Post]:
     return [_post(r) for r in conn.execute("SELECT * FROM post ORDER BY id")]
+
+
+def posts_fingerprint(conn: sqlite3.Connection) -> tuple:
+    """Cheap value that changes whenever posts are added, removed or edited (used to refresh the search index)."""
+    row = conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0), COALESCE(SUM(LENGTH(content)), 0) FROM post").fetchone()
+    return tuple(row)

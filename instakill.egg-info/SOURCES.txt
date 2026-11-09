@@ -2,7 +2,11 @@ README.md
 pyproject.toml
 app/__init__.py
 app/main.py
+app/repositories.py
+app/search.py
+app/services.py
 app/api/__init__.py
+app/api/routes.py
 app/db/__init__.py
 app/db/database.py
 app/domain/__init__.py
@@ -13,3 +17,5 @@ instakill.egg-info/dependency_links.txt
 instakill.egg-info/requires.txt
 instakill.egg-info/top_level.txt
 tests/test_health.py
+tests/test_read_api.py
+tests/test_search.py

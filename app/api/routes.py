@@ -37,6 +37,15 @@ def list_posts(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0
     return services.list_posts(limit, offset)
 
 
+@router.get("/search")
+def search_posts(q: str = Query(..., min_length=1, max_length=200), k: int = Query(10, ge=1, le=50)) -> dict:
+    if not q.strip():
+        raise HTTPException(status_code=422, detail="q must not be blank")
+    results = services.search_posts(q, k)
+    return {"query": q, "k": k,
+            "results": [{**post.model_dump(), "post_id": post.id, "score": round(score, 6)} for post, score in results]}
+
+
 @router.get("/posts/{post_id}", response_model=Post)
 def get_post(post_id: int) -> Post:
     try:
