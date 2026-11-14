@@ -51,6 +51,7 @@ Boundaries: **API → services → repositories → SQLite**. `feed.py` and `sea
 | `week-03` | `GET /search` (NumPy cosine similarity, deterministic top-k) |
 | `week-04` | `follow` and `like` tables, seeded social graph, `GET /feed` (`for_you`, `chronological`) |
 | `week-05` | CRUD for users, posts, follows and likes; `GET /feed?strategy=learned` |
+| `week-06` | no project work this week (Lab 06, Dirty Data Pipeline: course-provided, nothing to change in the repo); repo hygiene: build/IDE files untracked |
 
 ## Feed (Week 4)
 
