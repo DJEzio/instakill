@@ -6,3 +6,6 @@ __pycache__/
 .venv/
 .DS_Store
 .idea/
+# MovieLens data is never committed (GroupLens terms)
+data/
+*.zip
