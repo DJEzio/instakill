@@ -52,6 +52,7 @@ Boundaries: **API → services → repositories → SQLite**. `feed.py` and `sea
 | `week-04` | `follow` and `like` tables, seeded social graph, `GET /feed` (`for_you`, `chronological`) |
 | `week-05` | CRUD for users, posts, follows and likes; `GET /feed?strategy=learned` |
 | `week-06` | no project work this week (Lab 06, Dirty Data Pipeline: course-provided, nothing to change in the repo); repo hygiene: build/IDE files untracked |
+| `week-07` | MovieLens seeder; offline evaluation of the four strategies: `scripts/evaluate.py`, `reports/`, `docs/evaluation-protocol.md` |
 
 ## Feed (Week 4)
 
@@ -115,3 +116,21 @@ Honest caveat: the network learned on movies whose ages are measured in years. I
 ### Writes
 
 CRUD for users, posts, follows and likes; full table in `docs/api-contract.md`. Domain errors from the services map to HTTP codes at the API edge: `NotFound` → 404, `Conflict` → 409, `Invalid` → 422.
+
+## Offline evaluation (Week 7)
+
+```bash
+pip install -e ".[dev]"                                          # matplotlib is in the dev/eval extras only
+python -m scripts.seed_movielens --zip path/to/ml-latest-small.zip
+python scripts/evaluate.py                                       # [--db instakill.db] [--cutoff ISO] [--seed 42] [--out reports/]
+```
+
+A time-split replay at the moment by which 80 % of the likes had happened: each strategy answers through the same `services.get_feed` that `GET /feed` calls (plus an evaluation-only `popularity` scorer), scored with NDCG@10 per user and 95 % paired bootstrap intervals over users. Outputs, committed:
+
+- `reports/baseline_table.md` — the table, verdicts per slice and the run metadata (reproduced byte for byte from a fresh clone);
+- `reports/eval_results.csv` — one row per user and strategy;
+- `reports/dashboard.html` — static, self-contained dashboard (open it with a double click).
+
+Protocol and limitations: `docs/evaluation-protocol.md`. Headline: on 25 users, `learned` and `popularity` cannot be told apart (difference −0.008 [−0.038, +0.021]); both beat `for_you` and `chronological`.
+
+The MovieLens zip goes in `data/` (git-ignored) or anywhere you point `--zip` at; it is never committed.
