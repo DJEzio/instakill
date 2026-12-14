@@ -53,6 +53,7 @@ Boundaries: **API → services → repositories → SQLite**. `feed.py` and `sea
 | `week-05` | CRUD for users, posts, follows and likes; `GET /feed?strategy=learned` |
 | `week-06` | no project work this week (Lab 06, Dirty Data Pipeline: course-provided, nothing to change in the repo); repo hygiene: build/IDE files untracked |
 | `week-07` | MovieLens seeder; offline evaluation of the four strategies: `scripts/evaluate.py`, `reports/`, `docs/evaluation-protocol.md` |
+| `week-09` | `POST /funnyfy` (tool calling), spam flagging with two filters behind one interface, `POST /moderation/check`, `docs/moderation.md` |
 
 ## Feed (Week 4)
 
@@ -134,3 +135,30 @@ A time-split replay at the moment by which 80 % of the likes had happened: each 
 Protocol and limitations: `docs/evaluation-protocol.md`. Headline: on 25 users, `learned` and `popularity` cannot be told apart (difference −0.008 [−0.038, +0.021]); both beat `for_you` and `chronological`.
 
 The MovieLens zip goes in `data/` (git-ignored) or anywhere you point `--zip` at; it is never committed.
+
+## LLM features and spam flagging (Week 9)
+
+Needs a **local** OpenAI-compatible server, no hosted API: LM Studio (download `google/gemma-4-e2b`, start the server) or Ollama. The tests never need a model.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `LLM_URL` | full URL of the chat completions endpoint | `http://localhost:1234/v1/chat/completions` (LM Studio) |
+| `LLM_MODEL` | model name sent to the server | `google/gemma-4-e2b` |
+| `LLM_TIMEOUT_SECONDS` | how long to wait for the LLM | `30` |
+| `SPAM_FILTER` | `classifier`, `llm` or `off` | `classifier` |
+
+Ollama: `LLM_URL=http://localhost:11434/v1/chat/completions LLM_MODEL=gemma4:e2b-it-qat`.
+
+```bash
+pip install -e ".[dev,spam]"        # spam = transformers + torch for the classifier (first use downloads ~500 MB)
+SPAM_FILTER=classifier uvicorn app.main:app --reload
+curl -X POST localhost:8000/funnyfy -H "Content-Type: application/json" -d '{"text": "My code worked on the first try."}'
+curl -X POST localhost:8000/moderation/check -H "Content-Type: application/json" -d '{"text": "Free iPhone, link in bio"}'
+```
+
+- `POST /funnyfy`: the model must call the tool `propose_rewrite(rewritten_text, style)` (parameters = the JSON schema of a Pydantic model); one retry; `503` if the server is down or slow, `502` if there is still no valid call. Nothing is saved.
+- Spam flagging: `app/moderation.py` defines `SpamFilter.check(text) -> Verdict` with two implementations (`ClassifierSpamFilter`, `LLMSpamFilter`, the Lab 09 structured-output request). `POST /posts` and `PATCH /posts/{id}` store `spam_status` (`ok` / `spam` / `unchecked`); posts are flagged, never rejected; a failing filter gives `unchecked`. The API gets the filter through a FastAPI dependency and does not know which one is active.
+- `POST /moderation/check`: both filters on one text, with latency; saves nothing.
+- Without `.[spam]` installed, `SPAM_FILTER=classifier` cannot load the model, so new posts are stored `unchecked`.
+
+Decision and numbers: `docs/moderation.md`. Contract: `docs/api-contract.md`.

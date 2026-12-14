@@ -102,9 +102,12 @@ def db_fingerprint(path: Path) -> str:
     """sha256 of the four tables' rows in primary-key order: same content -> same fingerprint (not the file bytes)."""
     digest = hashlib.sha256()
     with contextlib.closing(sqlite3.connect(path)) as conn:
-        for table, order in (("user", "id"), ("post", "id"), ('"like"', "user_id, post_id"),
-                             ("follow", "follower_id, followee_id")):
-            for row in conn.execute(f"SELECT * FROM {table} ORDER BY {order}"):
+        # explicit columns (the Week 7 ones): a later column such as post.spam_status does not change the fingerprint
+        for table, columns, order in (("user", "id, username, created_at", "id"),
+                                      ("post", "id, user_id, content, created_at", "id"),
+                                      ('"like"', "user_id, post_id, created_at", "user_id, post_id"),
+                                      ("follow", "follower_id, followee_id, created_at", "follower_id, followee_id")):
+            for row in conn.execute(f"SELECT {columns} FROM {table} ORDER BY {order}"):
                 digest.update(("|".join(map(str, row)) + "\n").encode())
     return digest.hexdigest()
 

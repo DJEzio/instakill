@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from app import repositories as repo
-from app import feed, learned, search
+from app import feed, learned, moderation, search
 from app.db.database import get_connection
 from app.domain.models import Post, User
 
@@ -179,16 +179,23 @@ def delete_user(user_id: int) -> None:
         repo.delete_user(conn, user_id)
 
 
-def create_post(user_id: int, content: str) -> Post:
+def create_post(user_id: int, content: str, spam_filter=None) -> Post:
+    """Creates the post and flags it: spam_status ok / spam / unchecked. A post is never rejected for spam."""
     with get_connection() as conn:
         _require_user(conn, user_id)
-        return repo.create_post(conn, user_id, content, utc_now())
+    status = moderation.spam_status(spam_filter, content)      # outside the connection: a model can be slow
+    with get_connection() as conn:
+        return repo.create_post(conn, user_id, content, utc_now(), status)
 
 
-def update_post(post_id: int, content: str) -> Post:
+def update_post(post_id: int, content: str, spam_filter=None) -> Post:
+    """New content means a new verdict: the post is checked again."""
     with get_connection() as conn:
         _require_post(conn, post_id)
-        repo.update_post(conn, post_id, content)
+    status = moderation.spam_status(spam_filter, content)
+    with get_connection() as conn:
+        _require_post(conn, post_id)
+        repo.update_post(conn, post_id, content, status)
         return repo.get_post(conn, post_id)
 
 

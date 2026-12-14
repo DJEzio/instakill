@@ -35,3 +35,15 @@ class FollowBody(BaseModel):
 
 class LikeBody(BaseModel):
     user_id: int
+
+
+class TextBody(BaseModel):
+    """Week 9: the text for /funnyfy and /moderation/check."""
+    text: str = Field(min_length=1, max_length=500)
+
+    @field_validator("text")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text must not be blank")
+        return value

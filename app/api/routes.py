@@ -1,10 +1,12 @@
 """HTTP edge: query/path parsing, status codes, response shapes. Delegates to app.services."""
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from app import services
-from app.api.schemas import FollowBody, LikeBody, PostCreateBody, PostUpdateBody, UsernameBody
+from app import funnyfy as funny
+from app import moderation, services
+from app.api.deps import get_classifier_filter, get_llm_client, get_llm_filter, get_spam_filter
+from app.api.schemas import FollowBody, LikeBody, PostCreateBody, PostUpdateBody, TextBody, UsernameBody
 from app.domain.models import Post, User
 
 router = APIRouter()
@@ -103,13 +105,13 @@ def delete_user(user_id: int) -> Response:
 
 
 @router.post("/posts", response_model=Post, status_code=201)
-def create_post(body: PostCreateBody) -> Post:
-    return _http(lambda: services.create_post(body.user_id, body.content))
+def create_post(body: PostCreateBody, spam_filter=Depends(get_spam_filter)) -> Post:
+    return _http(lambda: services.create_post(body.user_id, body.content, spam_filter))
 
 
 @router.patch("/posts/{post_id}", response_model=Post)
-def update_post(post_id: int, body: PostUpdateBody) -> Post:
-    return _http(lambda: services.update_post(post_id, body.content))
+def update_post(post_id: int, body: PostUpdateBody, spam_filter=Depends(get_spam_filter)) -> Post:
+    return _http(lambda: services.update_post(post_id, body.content, spam_filter))
 
 
 @router.delete("/posts/{post_id}", status_code=204)
@@ -151,3 +153,22 @@ def like(post_id: int, body: LikeBody) -> dict:
 def unlike(post_id: int, user_id: int) -> Response:
     _http(lambda: services.unlike(user_id, post_id))
     return Response(status_code=204)
+
+
+# ----------------------------------------------------------------------------- LLM features (Week 9)
+@router.post("/funnyfy")
+def funnyfy(body: TextBody, client=Depends(get_llm_client)) -> dict:
+    """A funnier rewrite, as a suggestion: nothing is saved."""
+    try:
+        return funny.funnyfy(body.text, client)
+    except funny.LLMUnavailable:
+        raise HTTPException(status_code=503, detail="the language model is unavailable or too slow, try again later")
+    except funny.InvalidAnswer:
+        raise HTTPException(status_code=502, detail="the language model did not return a valid suggestion")
+
+
+@router.post("/moderation/check")
+def moderation_check(body: TextBody, classifier=Depends(get_classifier_filter), llm=Depends(get_llm_filter)) -> dict:
+    """Both filters on one text; nothing is saved. A failing filter answers with a null verdict."""
+    return {"classifier": moderation.timed_check(classifier, body.text),
+            "llm": moderation.timed_check(llm, body.text)}

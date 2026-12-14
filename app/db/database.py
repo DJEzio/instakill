@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS post (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES user(id),
     content TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    spam_status TEXT NOT NULL DEFAULT 'unchecked' CHECK (spam_status IN ('ok', 'spam', 'unchecked'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_post_user ON post(user_id);
@@ -58,6 +59,15 @@ def get_connection() -> sqlite3.Connection:
 def init_db() -> None:
     with get_connection() as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Week 9: databases created before spam flagging get the spam_status column (existing posts: unchecked)."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(post)")}
+    if "spam_status" not in columns:
+        conn.execute("ALTER TABLE post ADD COLUMN spam_status TEXT NOT NULL DEFAULT 'unchecked' "
+                     "CHECK (spam_status IN ('ok', 'spam', 'unchecked'))")
 
 
 if __name__ == "__main__":

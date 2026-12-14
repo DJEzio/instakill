@@ -14,7 +14,8 @@ def _user(row: sqlite3.Row) -> User:
 
 
 def _post(row: sqlite3.Row) -> Post:
-    return Post(id=row["id"], user_id=row["user_id"], content=row["content"], created_at=_ts(row["created_at"]))
+    return Post(id=row["id"], user_id=row["user_id"], content=row["content"], created_at=_ts(row["created_at"]),
+                spam_status=row["spam_status"])
 
 
 def _ts(value: str) -> datetime:
@@ -120,14 +121,15 @@ def username_taken(conn: sqlite3.Connection, username: str, except_id: int | Non
     return row is not None
 
 
-def create_post(conn: sqlite3.Connection, user_id: int, content: str, created_at: datetime) -> Post:
-    cursor = conn.execute("INSERT INTO post (user_id, content, created_at) VALUES (?, ?, ?)",
-                          (user_id, content, _sql(created_at)))
+def create_post(conn: sqlite3.Connection, user_id: int, content: str, created_at: datetime,
+                spam_status: str = "unchecked") -> Post:
+    cursor = conn.execute("INSERT INTO post (user_id, content, created_at, spam_status) VALUES (?, ?, ?, ?)",
+                          (user_id, content, _sql(created_at), spam_status))
     return get_post(conn, cursor.lastrowid)
 
 
-def update_post(conn: sqlite3.Connection, post_id: int, content: str) -> None:
-    conn.execute("UPDATE post SET content = ? WHERE id = ?", (content, post_id))
+def update_post(conn: sqlite3.Connection, post_id: int, content: str, spam_status: str = "unchecked") -> None:
+    conn.execute("UPDATE post SET content = ?, spam_status = ? WHERE id = ?", (content, spam_status, post_id))
 
 
 def delete_post(conn: sqlite3.Connection, post_id: int) -> None:

@@ -3,6 +3,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 
+@pytest.fixture(autouse=True)
+def no_real_models(monkeypatch):
+    """Tests never load a model or call an LLM server: spam flagging is off unless a test injects a fake."""
+    monkeypatch.setenv("SPAM_FILTER", "off")
+    monkeypatch.setenv("LLM_URL", "http://127.0.0.1:9/v1/chat/completions")     # discard port: nothing listens
+
+
 @pytest.fixture()
 def seeded_db(tmp_path, monkeypatch):
     path = tmp_path / "test.db"
@@ -21,3 +28,4 @@ def client(seeded_db):
 
     with TestClient(app) as test_client:
         yield test_client
+    app.dependency_overrides.clear()
