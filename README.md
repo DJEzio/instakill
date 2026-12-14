@@ -54,6 +54,7 @@ Boundaries: **API → services → repositories → SQLite**. `feed.py` and `sea
 | `week-06` | no project work this week (Lab 06, Dirty Data Pipeline: course-provided, nothing to change in the repo); repo hygiene: build/IDE files untracked |
 | `week-07` | MovieLens seeder; offline evaluation of the four strategies: `scripts/evaluate.py`, `reports/`, `docs/evaluation-protocol.md` |
 | `week-09` | `POST /funnyfy` (tool calling), spam flagging with two filters behind one interface, `POST /moderation/check`, `docs/moderation.md` |
+| `week-10` | MCP server (`python -m app.mcp_server`, :8001/mcp) with five tools over the same services, `docs/mcp.md` |
 
 ## Feed (Week 4)
 
@@ -162,3 +163,17 @@ curl -X POST localhost:8000/moderation/check -H "Content-Type: application/json"
 - Without `.[spam]` installed, `SPAM_FILTER=classifier` cannot load the model, so new posts are stored `unchecked`.
 
 Decision and numbers: `docs/moderation.md`. Contract: `docs/api-contract.md`.
+
+## MCP server (Week 10)
+
+```bash
+MCP_USER_ID=1 MCP_ALLOWED_HOSTS=<tunnel-host> python -m app.mcp_server     # http://127.0.0.1:8001/mcp
+```
+
+| Variable | Meaning |
+|---|---|
+| `MCP_USER_ID` | the demo user every tool acts as (required; the model never chooses a user) |
+| `MCP_ALLOWED_HOSTS` | extra host names, comma-separated, e.g. the tunnel's (`localhost:*` and `127.0.0.1:*` are always allowed) |
+| `MCP_ALLOWED_ORIGINS` | extra allowed `Origin` values, if a client gets `403 Invalid Origin header` |
+
+Tools: `search_posts`, `get_feed`, `funnyfy`, `check_spam` (read-only) and `create_post` (write). Details, ChatGPT setup and the prompt-injection test: `docs/mcp.md`. Use a copy of a seeded database: the server has no authentication.
